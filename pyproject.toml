@@ -23,6 +23,7 @@ train = [
     "scikit-learn>=1.4",
     "nltk>=3.8",
     "tqdm>=4.66",
+    "mlflow>=3.18.0",
 ]
 
 validate = [

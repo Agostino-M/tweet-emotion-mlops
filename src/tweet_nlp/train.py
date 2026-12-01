@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import mlflow
 import numpy as np
 import pandas as pd
 import torch
@@ -172,41 +173,60 @@ def train(
     best_f1, best_state, best_epoch, bad_epochs = -1.0, None, 0, 0
     history = []
     start = time.time()
-    for epoch in range(1, t.epochs + 1):
-        tr = run_epoch(model, train_loader, loss_fn, dev, optimizer, desc=f"train {epoch}")
-        va = run_epoch(model, val_loader, loss_fn, dev, desc=f"val {epoch}")
-        history.append({"epoch": epoch, "train_loss": tr.loss, "train_f1": tr.f1_macro,
-                        "val_loss": va.loss, "val_f1": va.f1_macro, "val_acc": va.accuracy})
-        print(f"[{cfg.task}] ep {epoch:02d} | train loss {tr.loss:.4f} f1 {tr.f1_macro:.4f} | "
-              f"val loss {va.loss:.4f} f1 {va.f1_macro:.4f} acc {va.accuracy:.4f}")
+    mlflow.set_experiment("tweet-emotion")
+    # Start an MLflow run
+    with mlflow.start_run():
+        # Log the hyperparameters
+        mlflow.log_params({**cfg.flatten_dict(), "max_samples": max_samples, "device": str(dev)})
 
-        if va.f1_macro > best_f1 + t.min_delta:
-            best_f1, best_epoch, bad_epochs = va.f1_macro, epoch, 0
-            best_state = copy.deepcopy({k: v.cpu() for k, v in model.state_dict().items()})
-        else:
-            bad_epochs += 1
-            if bad_epochs >= t.patience:
-                print(f"[{cfg.task}] early stopping at epoch {epoch} (best epoch {best_epoch})")
-                break
+        for epoch in range(1, t.epochs + 1):
 
-    model.load_state_dict(best_state)
-    te = run_epoch(model, test_loader, loss_fn, dev, desc="test")
-    print(classification_report(te.labels, te.preds, labels=list(range(cfg.num_labels)),
+            # Train the model
+            tr = run_epoch(model, train_loader, loss_fn, dev, optimizer, desc=f"train {epoch}")
+            mlflow.log_metrics({"train_loss": tr.loss, "train_f1": tr.f1_macro}, step=epoch)
+
+            # Evaluate on the validation set
+            va = run_epoch(model, val_loader, loss_fn, dev, desc=f"val {epoch}")
+            mlflow.log_metrics({"val_loss": va.loss, "val_f1": va.f1_macro, "val_acc": va.accuracy}, step=epoch)
+            history.append({"epoch": epoch, "train_loss": tr.loss, "train_f1": tr.f1_macro,
+                            "val_loss": va.loss, "val_f1": va.f1_macro, "val_acc": va.accuracy})
+            print(f"[{cfg.task}] ep {epoch:02d} | train loss {tr.loss:.4f} f1 {tr.f1_macro:.4f} | "
+                f"val loss {va.loss:.4f} f1 {va.f1_macro:.4f} acc {va.accuracy:.4f}")
+
+            if va.f1_macro > best_f1 + t.min_delta:
+                best_f1, best_epoch, bad_epochs = va.f1_macro, epoch, 0
+                best_state = copy.deepcopy({k: v.cpu() for k, v in model.state_dict().items()})
+            else:
+                bad_epochs += 1
+                if bad_epochs >= t.patience:
+                    print(f"[{cfg.task}] early stopping at epoch {epoch} (best epoch {best_epoch})")
+                    break
+
+        # Evaluate on the test set using the best model
+        model.load_state_dict(best_state)
+        te = run_epoch(model, test_loader, loss_fn, dev, desc="test")
+        print(classification_report(te.labels, te.preds, labels=list(range(cfg.num_labels)),
                                 target_names=cfg.labels, digits=4, zero_division=0))
 
-    metrics = {
-        "best_epoch": best_epoch,
-        "val_f1_macro": best_f1,
-        "test_f1_macro": te.f1_macro,
-        "test_accuracy": te.accuracy,
-        "train_time_sec": round(time.time() - start, 1),
-    }
-    torch.save(best_state, output_dir / "model.pt")
-    tokenizer.save_pretrained(output_dir / "tokenizer")
-    meta = {"config": cfg.to_dict(), "metrics": metrics, "history": history}
-    (output_dir / "meta.json").write_text(json.dumps(meta, indent=2))
-    print(f"[{cfg.task}] val F1 {best_f1:.4f} | test F1 {te.f1_macro:.4f} -> {output_dir}")
-    return metrics
+        metrics = {
+            "best_epoch": best_epoch,
+            "val_f1_macro": best_f1,
+            "test_f1_macro": te.f1_macro,
+            "test_accuracy": te.accuracy,
+            "test_loss": te.loss,
+            "train_time_sec": round(time.time() - start, 1),
+        }
+        # Final metrics used to compare runs in the MLflow UI
+        mlflow.log_metrics(metrics)
+        torch.save(best_state, output_dir / "model.pt")
+        tokenizer.save_pretrained(output_dir / "tokenizer")
+        meta = {"config": cfg.to_dict(), "metrics": metrics, "history": history}
+        (output_dir / "meta.json").write_text(json.dumps(meta, indent=2))
+        print(f"[{cfg.task}] val F1 {best_f1:.4f} | test F1 {te.f1_macro:.4f} -> {output_dir}")
+        # Only the small metadata file: model weights are not uploaded on every run
+        # The ONNX model will be logged and registered separately
+        mlflow.log_artifact(str(output_dir / "meta.json"))
+        return metrics
 
 
 def main() -> None:

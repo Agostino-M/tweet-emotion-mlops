@@ -31,3 +31,6 @@ mlruns/
 CLAUDE.md
 CLAUDE.local.md
 .claude/
+
+# MLflow database
+mlflow.db
