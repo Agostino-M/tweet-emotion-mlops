@@ -9,7 +9,7 @@ The focus is the whole pipeline, not just the model:
 |---|---|---|
 | Data download & preprocessing | Hugging Face `datasets`, `emot`, `wordsegment` | done |
 | Training (RoBERTa fine-tuning) | PyTorch, Transformers | done |
-| Data quality checks | Great Expectations | planned |
+| Data quality checks | Great Expectations | done |
 | Experiment tracking & model registry | MLflow | planned |
 | Optimised inference | ONNX Runtime (int8) | planned |
 | Serving | FastAPI | planned |
@@ -28,13 +28,21 @@ The focus is the whole pipeline, not just the model:
 |---|---|---|---|---|
 | 4 | 3,257 | 374 | 1,421 | macro-F1 |
 
+### Data quality checks
+
+Every raw split is validated with Great Expectations: exact columns, types,
+no nulls, labels in `{0, 1, 2, 3}`, text length between 1 and 300 characters and a row count in
+the expected range for the split (which catches truncated downloads or the wrong subset).
+`tweet-nlp-validate` prints a report and exits with code 1 if any check fails.
+
 ## Quickstart
 
 Requires [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync --extra train                 # create .venv with training deps
+uv sync --all-extras                  # create .venv with training + validation deps
 uv run tweet-nlp-data                 # download TweetEval emotion to data/raw/
+uv run tweet-nlp-validate             # data quality checks on the raw splits
 uv run pytest                         # run tests
 uv run ruff check .                   # lint
 
@@ -56,6 +64,7 @@ src/tweet_nlp/
   config.py         typed config loading
   data.py           TweetEval download / loading
   preprocessing.py  tweet cleaning shared by training and serving
+  validation.py     data quality checks (Great Expectations)
   augmentation.py   WordNet synonym replacement (train split only)
   model.py          RoBERTa encoder + MLP head
   train.py          training loop, early stopping on val macro-F1, test evaluation

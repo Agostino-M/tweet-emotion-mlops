@@ -1,9 +1,8 @@
 import pytest
+import torch
+import transformers
 
 from tweet_nlp.model import TweetClassifier
-
-torch = pytest.importorskip("torch")
-transformers = pytest.importorskip("transformers")
 
 TINY = "hf-internal-testing/tiny-random-RobertaModel"
 

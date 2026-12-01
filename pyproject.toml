@@ -25,9 +25,14 @@ train = [
     "tqdm>=4.66",
 ]
 
+validate = [
+    "great-expectations>=1.25",
+]
+
 [project.scripts]
 tweet-nlp-data = "tweet_nlp.data:main"
 tweet-nlp-train = "tweet_nlp.train:main"
+tweet-nlp-validate = "tweet_nlp.validation:main"
 
 [dependency-groups]
 dev = [
@@ -48,6 +53,12 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pyright]
+# Editor (Pylance) settings. Type checking is off: most reports come from imprecise stubs in
+# third-party libraries (datasets, great_expectations, pandas). Linting is done by ruff.
+# Unresolved imports and undefined variables are still reported in "off" mode.
+typeCheckingMode = "off"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
