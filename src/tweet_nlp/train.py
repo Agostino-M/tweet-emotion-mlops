@@ -35,6 +35,7 @@ from tweet_nlp.config import Config
 from tweet_nlp.data import DEFAULT_DATA_DIR, load_split
 from tweet_nlp.model import TweetClassifier
 from tweet_nlp.preprocessing import clean_text
+from tweet_nlp.validation import ROW_COUNT_RANGES, validate_split
 
 
 def set_seed(seed: int) -> None:
@@ -132,6 +133,11 @@ def load_and_prepare(cfg: Config, data_dir: Path, max_samples: int | None):
     splits = {}
     for split in ("train", "validation", "test"):
         df = load_split(cfg.task, split, data_dir)
+
+        ok, failures = validate_split(df, split, ROW_COUNT_RANGES.get(split))
+        if not ok:
+            raise ValueError(f"validation failed for {split} split:\n" + "\n".join(f"  - {f}" for f in failures))
+
         if max_samples:
             df = df.sample(n=min(max_samples, len(df)), random_state=cfg.training.seed)
         df = df.assign(text=df["text"].map(clean_text))

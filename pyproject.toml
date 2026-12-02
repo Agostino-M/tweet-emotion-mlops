@@ -24,6 +24,7 @@ train = [
     "nltk>=3.8",
     "tqdm>=4.66",
     "mlflow>=3.18.0",
+    "great-expectations>=1.25",
 ]
 
 validate = [
