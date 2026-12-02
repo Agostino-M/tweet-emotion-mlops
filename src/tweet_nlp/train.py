@@ -16,6 +16,7 @@ import argparse
 import copy
 import json
 import random
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -146,12 +147,22 @@ def load_and_prepare(cfg: Config, data_dir: Path, max_samples: int | None):
     return splits
 
 
+def git_commit() -> str | None:
+    """Hash of the current git commit, or None outside a git repo / without git."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
+        return out.stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def train(
     cfg: Config,
     data_dir: Path = DEFAULT_DATA_DIR,
     output_dir: Path | None = None,
     max_samples: int | None = None,
     device: str | None = None,
+    run_name: str | None = None,
 ) -> dict:
     output_dir = Path(output_dir or Path("artifacts") / cfg.task)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -180,8 +191,11 @@ def train(
     history = []
     start = time.time()
     mlflow.set_experiment("tweet-emotion")
-    # Start an MLflow run
-    with mlflow.start_run():
+    # Start an MLflow run (run_name=None -> MLflow generates a random name)
+    with mlflow.start_run(run_name=run_name):
+        # Shown as "Commit ID" in DagsHub
+        if sha := git_commit():
+            mlflow.set_tag("mlflow.source.git.commit", sha)
         # Log the hyperparameters
         mlflow.log_params({**cfg.flatten_dict(), "max_samples": max_samples, "device": str(dev)})
 
@@ -244,6 +258,7 @@ def main() -> None:
     p.add_argument("--epochs", type=int, default=None, help="override config epochs")
     p.add_argument("--model-name", default=None, help="override encoder (e.g. a tiny model)")
     p.add_argument("--device", default=None, help="cpu | cuda | mps (auto if omitted)")
+    p.add_argument("--run-name", default=None, help="MLflow run name (auto-generated name if omitted)")
     args = p.parse_args()
 
     cfg = Config.from_yaml(args.config)
@@ -251,7 +266,7 @@ def main() -> None:
         cfg.training.epochs = args.epochs
     if args.model_name:
         cfg.model.name = args.model_name
-    train(cfg, args.data_dir, args.output_dir, args.max_samples, args.device)
+    train(cfg, args.data_dir, args.output_dir, args.max_samples, args.device, args.run_name)
 
 
 if __name__ == "__main__":
