@@ -29,7 +29,7 @@ from sklearn.metrics import accuracy_score, classification_report, f1_score
 from torch import nn
 from torch.utils.data import DataLoader
 from tqdm.auto import tqdm
-from transformers import AutoTokenizer, PreTrainedTokenizerBase
+from transformers import AutoTokenizer, PreTrainedTokenizerBase, get_linear_schedule_with_warmup
 
 from tweet_nlp.augmentation import augment
 from tweet_nlp.config import Config
@@ -96,6 +96,8 @@ def run_epoch(
     loss_fn: nn.Module,
     device: torch.device,
     optimizer: torch.optim.Optimizer | None = None,
+    scheduler: torch.optim.lr_scheduler.LRScheduler | None = None,
+    max_grad_norm: float = 1.0,
     desc: str = "",
 ) -> EvalResult:
     """One pass over `loader`. Trains if an optimizer is given, otherwise evaluates."""
@@ -115,7 +117,12 @@ def run_epoch(
             if training:
                 optimizer.zero_grad()
                 loss.backward()
+                # Clip after backward (grads exist) and before step (so the update uses them)
+                nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
                 optimizer.step()
+                if scheduler is not None:
+                    # Once per batch: num_training_steps in train() counts batches, not epochs
+                    scheduler.step()
 
             total_loss += loss.item()
             all_preds.extend(logits.argmax(dim=-1).cpu().tolist())
@@ -185,6 +192,12 @@ def train(
     model = TweetClassifier(cfg.model.name, cfg.num_labels, cfg.model.hidden_dim, cfg.model.dropout).to(dev)
     optimizer = torch.optim.AdamW(model.parameters(), lr=t.learning_rate,
                                   weight_decay=t.weight_decay)
+
+    # One step = one optimizer update = one batch. Sized on the max epochs, so with early
+    # stopping the LR never reaches 0 (standard behaviour).
+    num_training_steps = len(train_loader) * t.epochs
+    num_warmup_steps = int(t.warmup_ratio * num_training_steps)
+    scheduler = get_linear_schedule_with_warmup(optimizer, num_warmup_steps, num_training_steps)
     loss_fn = nn.CrossEntropyLoss()
 
     best_f1, best_state, best_epoch, bad_epochs = -1.0, None, 0, 0
@@ -196,16 +209,15 @@ def train(
         # Shown as "Commit ID" in DagsHub
         if sha := git_commit():
             mlflow.set_tag("mlflow.source.git.commit", sha)
-        # Log the hyperparameters
         mlflow.log_params({**cfg.flatten_dict(), "max_samples": max_samples, "device": str(dev)})
 
         for epoch in range(1, t.epochs + 1):
+            tr = run_epoch(model, train_loader, loss_fn, dev, optimizer=optimizer, scheduler=scheduler,
+                           max_grad_norm=t.max_grad_norm, desc=f"train {epoch}")
+            # LR at the end of the epoch, to check the warmup/decay curve in the MLflow UI
+            mlflow.log_metrics({"train_loss": tr.loss, "train_f1": tr.f1_macro, "lr": scheduler.get_last_lr()[0]},
+                               step=epoch)
 
-            # Train the model
-            tr = run_epoch(model, train_loader, loss_fn, dev, optimizer, desc=f"train {epoch}")
-            mlflow.log_metrics({"train_loss": tr.loss, "train_f1": tr.f1_macro}, step=epoch)
-
-            # Evaluate on the validation set
             va = run_epoch(model, val_loader, loss_fn, dev, desc=f"val {epoch}")
             mlflow.log_metrics({"val_loss": va.loss, "val_f1": va.f1_macro, "val_acc": va.accuracy}, step=epoch)
             history.append({"epoch": epoch, "train_loss": tr.loss, "train_f1": tr.f1_macro,
@@ -222,7 +234,6 @@ def train(
                     print(f"[{cfg.task}] early stopping at epoch {epoch} (best epoch {best_epoch})")
                     break
 
-        # Evaluate on the test set using the best model
         model.load_state_dict(best_state)
         te = run_epoch(model, test_loader, loss_fn, dev, desc="test")
         print(classification_report(te.labels, te.preds, labels=list(range(cfg.num_labels)),

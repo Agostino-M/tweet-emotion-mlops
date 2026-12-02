@@ -42,6 +42,8 @@ class TrainingConfig:
     patience: int = 3
     min_delta: float = 0.001
     seed: int = 42
+    warmup_ratio: float = 0.1
+    max_grad_norm: float = 1.0
 
 
 @dataclass
