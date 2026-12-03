@@ -24,6 +24,9 @@ def _flatten(d: dict, prefix: str = "") -> dict:
 Task = Literal["emotion"]
 TASKS: tuple[Task, ...] = ("emotion",)
 
+AugmentationStrategy = Literal["none", "balance", "multiply"]
+AUGMENTATION_STRATEGIES: tuple[AugmentationStrategy, ...] = ("none", "balance", "multiply")
+
 
 @dataclass
 class ModelConfig:
@@ -48,7 +51,7 @@ class TrainingConfig:
 
 @dataclass
 class AugmentationConfig:
-    strategy: Literal["none", "balance", "multiply"] = "none"
+    strategy: AugmentationStrategy = "none"
     factor: int = 1
     n_replacements: int = 1
 

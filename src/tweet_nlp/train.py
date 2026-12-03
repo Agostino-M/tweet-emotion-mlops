@@ -32,7 +32,7 @@ from tqdm.auto import tqdm
 from transformers import AutoTokenizer, PreTrainedTokenizerBase, get_linear_schedule_with_warmup
 
 from tweet_nlp.augmentation import augment
-from tweet_nlp.config import Config
+from tweet_nlp.config import AUGMENTATION_STRATEGIES, Config
 from tweet_nlp.data import DEFAULT_DATA_DIR, load_split
 from tweet_nlp.model import TweetClassifier
 from tweet_nlp.preprocessing import clean_text
@@ -270,6 +270,8 @@ def main() -> None:
     p.add_argument("--model-name", default=None, help="override encoder (e.g. a tiny model)")
     p.add_argument("--device", default=None, help="cpu | cuda | mps (auto if omitted)")
     p.add_argument("--run-name", default=None, help="MLflow run name (auto-generated name if omitted)")
+    p.add_argument("--augmentation", default=None, choices=AUGMENTATION_STRATEGIES,
+                   help="override config augmentation strategy")
     args = p.parse_args()
 
     cfg = Config.from_yaml(args.config)
@@ -277,6 +279,8 @@ def main() -> None:
         cfg.training.epochs = args.epochs
     if args.model_name:
         cfg.model.name = args.model_name
+    if args.augmentation:
+        cfg.augmentation.strategy = args.augmentation
     train(cfg, args.data_dir, args.output_dir, args.max_samples, args.device, args.run_name)
 
 
