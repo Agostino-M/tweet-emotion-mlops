@@ -8,8 +8,24 @@ from typing import Literal
 
 import yaml
 
+
+def _flatten(d: dict, prefix: str = "") -> dict:
+    """Recursively flatten nested dicts, joining keys with dots."""
+    flat = {}
+    for key, value in d.items():
+        name = f"{prefix}{key}"
+        if isinstance(value, dict):
+            flat.update(_flatten(value, prefix=f"{name}."))
+        else:
+            flat[name] = value
+    return flat
+
+
 Task = Literal["emotion"]
 TASKS: tuple[Task, ...] = ("emotion",)
+
+AugmentationStrategy = Literal["none", "balance", "multiply"]
+AUGMENTATION_STRATEGIES: tuple[AugmentationStrategy, ...] = ("none", "balance", "multiply")
 
 
 @dataclass
@@ -29,11 +45,13 @@ class TrainingConfig:
     patience: int = 3
     min_delta: float = 0.001
     seed: int = 42
+    warmup_ratio: float = 0.1
+    max_grad_norm: float = 1.0
 
 
 @dataclass
 class AugmentationConfig:
-    strategy: Literal["none", "balance", "multiply"] = "none"
+    strategy: AugmentationStrategy = "none"
     factor: int = 1
     n_replacements: int = 1
 
@@ -52,6 +70,13 @@ class Config:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+    def flatten_dict(self) -> dict:
+        """Flatten the config into a single-level dict with dotted keys (e.g. for MLflow params).
+
+        `{"training": {"learning_rate": 1e-5}}` -> `{"training.learning_rate": 1e-5}`.
+        """
+        return _flatten(self.to_dict())
 
     @classmethod
     def from_dict(cls, raw: dict) -> Config:

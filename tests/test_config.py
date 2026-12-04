@@ -23,3 +23,11 @@ def test_invalid_task_rejected():
 def test_roundtrip_dict():
     cfg = Config.from_yaml(CONFIG_DIR / "emotion.yaml")
     assert Config.from_dict(cfg.to_dict()) == cfg
+
+
+def test_flatten_dict_has_dotted_keys_and_no_nesting():
+    flat = Config.from_yaml(CONFIG_DIR / "emotion.yaml").flatten_dict()
+    assert flat["task"] == "emotion"
+    assert flat["training.learning_rate"] > 0
+    assert "model.name" in flat
+    assert not any(isinstance(v, dict) for v in flat.values())
